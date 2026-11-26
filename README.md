@@ -2,11 +2,6 @@
 
 Official TypeScript/JavaScript SDK for [DiscordBots.in](https://discordbots.in) — Bot API, Public Directory, `discord.js` integration, and Webhook verification.
 
-- Zero runtime dependencies (uses native `fetch` and Web Crypto `crypto.subtle`)
-- Dual **ESM** and **CommonJS** builds with full TypeScript types
-- First-class `discord.js` (v13, v14, v15) client & auto-poster support
-- Built-in HMAC-SHA256 webhook verification with Express, Fastify, and Web Standard (`Request`/`Response`) adapters
-
 ## Installation
 
 ```bash
@@ -17,13 +12,13 @@ Requires **Node.js 18+**.
 
 ## Subpath Exports
 
-| Import | Purpose |
-| --- | --- |
-| `@discordbots/sdk` | Bot API, `discord.js` integration, and public directory |
-| `@discordbots/sdk/webhook` | Standalone webhook handler |
-| `@discordbots/sdk/express` | Express webhook middleware |
-| `@discordbots/sdk/fastify` | Fastify webhook plugin and route handler |
-| `@discordbots/sdk/types` | TypeScript types and payload interfaces |
+| Import                     | Purpose                                                 |
+| -------------------------- | ------------------------------------------------------- |
+| `@discordbots/sdk`         | Bot API, `discord.js` integration, and public directory |
+| `@discordbots/sdk/webhook` | Standalone webhook handler                              |
+| `@discordbots/sdk/express` | Express webhook middleware                              |
+| `@discordbots/sdk/fastify` | Fastify webhook plugin and route handler                |
+| `@discordbots/sdk/types`   | TypeScript types and payload interfaces                 |
 
 ---
 
@@ -44,7 +39,12 @@ await sdk.postStats({ serverCount: 1520, shardCount: 2 });
 
 // Sync slash commands to your public listing
 await sdk.syncCommands([
-  { name: "play", description: "Plays a track", category: "Music", usage: "/play <song>" },
+  {
+    name: "play",
+    description: "Plays a track",
+    category: "Music",
+    usage: "/play <song>",
+  },
   { name: "skip", description: "Skips the current track", category: "Music" },
 ]);
 
@@ -108,7 +108,7 @@ const servers = await directory.getServers({ sort: "votes" });
 const categories = await directory.getCategories();
 ```
 
-*(Also available on an authenticated instance via `sdk.directory`.)*
+_(Also available on an authenticated instance via `sdk.directory`.)_
 
 ---
 
@@ -128,11 +128,15 @@ const webhook = new WebhookHandler({
 });
 
 webhook.on("botVote", async (payload, context) => {
-  console.log(`${payload.user.name} (${payload.user.discordId}) voted! Weight: ${payload.vote.weight}`);
+  console.log(
+    `${payload.user.name} (${payload.user.discordId}) voted! Weight: ${payload.vote.weight}`,
+  );
 });
 
 webhook.on("serverVote", async (payload) => {
-  console.log(`Server ${payload.server.name} received a vote from ${payload.user.discordId}`);
+  console.log(
+    `Server ${payload.server.name} received a vote from ${payload.user.discordId}`,
+  );
 });
 
 webhook.on("test", async (payload) => {
@@ -206,7 +210,9 @@ try {
   await sdk.postStats({ serverCount: 100 });
 } catch (err) {
   if (err instanceof RateLimitError) {
-    console.error(`Rate limited! Retry after ${err.retryAfter}s (limit: ${err.limit})`);
+    console.error(
+      `Rate limited! Retry after ${err.retryAfter}s (limit: ${err.limit})`,
+    );
   } else if (err instanceof DiscordBotsApiError) {
     console.error(`API error ${err.status}: ${err.message}`);
   } else if (err instanceof DiscordBotsError) {

@@ -151,7 +151,6 @@ export function startAutoPost(
   const detachReadyListeners = () => {
     const remove = client.off ?? client.removeListener;
     if (typeof remove === "function") {
-      remove.call(client, "ready", onReady);
       remove.call(client, "clientReady", onReady);
     }
   };
@@ -162,10 +161,8 @@ export function startAutoPost(
   if (isAlreadyReady) {
     startInterval();
   } else if (typeof client.once === "function") {
-    client.once("ready", onReady);
     client.once("clientReady", onReady);
   } else if (typeof client.on === "function") {
-    client.on("ready", onReady);
     client.on("clientReady", onReady);
   } else {
     startInterval();
