@@ -1,0 +1,92 @@
+{
+  "name": "@discordbots/sdk",
+  "version": "1.0.0",
+  "description": "Official DiscordBots.in SDK for Bot API, public directory, discord.js integration, and webhooks",
+  "license": "MIT",
+  "keywords": [
+    "discordbots",
+    "discordbots.in",
+    "discord",
+    "discord.js",
+    "bot-list",
+    "webhook",
+    "sdk"
+  ],
+  "author": "DiscordBots",
+  "homepage": "https://discordbots.in/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harshcodezzz/discordbots-sdk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/harshcodezzz/discordbots-sdk/issues"
+  },
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/esm/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js"
+    },
+    "./webhook": {
+      "types": "./dist/esm/webhooks/handler.d.ts",
+      "import": "./dist/esm/webhooks/handler.js",
+      "require": "./dist/cjs/webhooks/handler.js"
+    },
+    "./express": {
+      "types": "./dist/esm/webhooks/express.d.ts",
+      "import": "./dist/esm/webhooks/express.js",
+      "require": "./dist/cjs/webhooks/express.js"
+    },
+    "./fastify": {
+      "types": "./dist/esm/webhooks/fastify.d.ts",
+      "import": "./dist/esm/webhooks/fastify.js",
+      "require": "./dist/cjs/webhooks/fastify.js"
+    },
+    "./types": {
+      "types": "./dist/esm/types.d.ts",
+      "import": "./dist/esm/types.js",
+      "require": "./dist/cjs/types.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build:esm": "tsc -p tsconfig.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:markers": "node -e \"const fs=require('fs');fs.mkdirSync('dist/esm',{recursive:true});fs.mkdirSync('dist/cjs',{recursive:true});fs.writeFileSync('dist/esm/package.json',JSON.stringify({type:'module'},null,2));fs.writeFileSync('dist/cjs/package.json',JSON.stringify({type:'commonjs'},null,2));\"",
+    "build": "npm run clean && npm run build:esm && npm run build:cjs && npm run build:markers",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "discord.js": ">=13.0.0",
+    "express": ">=4.18.0",
+    "fastify": ">=4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "discord.js": {
+      "optional": true
+    },
+    "express": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
