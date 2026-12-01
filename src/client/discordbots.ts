@@ -7,6 +7,7 @@ import type {
   BotProfileData,
   DiscordBotsOptions,
   DiscordJsClientLike,
+  DiscordJsShardingManagerLike,
   RequestOptions,
   SyncCommandsResult,
   UpdateStatsInput,
@@ -14,9 +15,10 @@ import type {
   VoteCheckResult,
 } from "../types.js";
 import {
-  extractDjsStats,
   fetchDjsCommands,
+  fetchDjsStats,
   isDiscordJsClient,
+  isDiscordJsShardingManager,
   startAutoPost,
 } from "./djs.js";
 import { PublicDirectoryClient } from "./public.js";
@@ -133,8 +135,12 @@ export class DiscordBots {
     return result.hasVoted;
   }
 
-  public postStats(
-    statsOrClientOrCount?: UpdateStatsInput | DiscordJsClientLike | number,
+  public async postStats(
+    statsOrClientOrCount?:
+      | UpdateStatsInput
+      | DiscordJsClientLike
+      | DiscordJsShardingManagerLike
+      | number,
     shardCountOrBotId?: number | string,
     botIdOrOptions?: string | RequestOptions,
     requestOptions?: RequestOptions,
@@ -150,7 +156,7 @@ export class DiscordBots {
           "INVALID_ARGUMENT",
         );
       }
-      payload = extractDjsStats(this.djsClient);
+      payload = await fetchDjsStats(this.djsClient);
       targetBotId = this.resolveBotId();
     } else if (typeof statsOrClientOrCount === "number") {
       payload = {
@@ -159,8 +165,12 @@ export class DiscordBots {
       };
       targetBotId = typeof botIdOrOptions === "string" ? botIdOrOptions : undefined;
       if (typeof botIdOrOptions === "object") reqOpts = botIdOrOptions;
+    } else if (isDiscordJsShardingManager(statsOrClientOrCount)) {
+      payload = await fetchDjsStats(statsOrClientOrCount);
+      targetBotId = typeof shardCountOrBotId === "string" ? shardCountOrBotId : undefined;
+      if (typeof botIdOrOptions === "object") reqOpts = botIdOrOptions;
     } else if (isDiscordJsClient(statsOrClientOrCount)) {
-      payload = extractDjsStats(statsOrClientOrCount);
+      payload = await fetchDjsStats(statsOrClientOrCount);
       targetBotId =
         typeof shardCountOrBotId === "string"
           ? shardCountOrBotId

@@ -1,6 +1,6 @@
 {
   "name": "@discordbots/sdk",
-  "version": "1.0.2",
+  "version": "1.0.6",
   "description": "Official DiscordBots.in SDK for Bot API, public directory, discord.js integration, and webhooks",
   "license": "MIT",
   "keywords": [

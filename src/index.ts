@@ -4,7 +4,9 @@ export {
   extractDjsCommands,
   extractDjsStats,
   fetchDjsCommands,
+  fetchDjsStats,
   isDiscordJsClient,
+  isDiscordJsShardingManager,
   startAutoPost,
 } from "./client/djs.js";
 export {

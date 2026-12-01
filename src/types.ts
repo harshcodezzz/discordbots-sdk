@@ -179,6 +179,7 @@ export interface DiscordJsClientLike {
   shard?: {
     count: number | null;
     ids?: number[];
+    fetchClientValues?: (prop: string) => Promise<unknown[]>;
   } | null;
   ws?: {
     shards?: {
@@ -200,6 +201,14 @@ export interface DiscordJsClientLike {
   once?: (event: string, listener: (...args: unknown[]) => void) => unknown;
   off?: (event: string, listener: (...args: unknown[]) => void) => unknown;
   removeListener?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+}
+
+export interface DiscordJsShardingManagerLike {
+  fetchClientValues: (prop: string) => Promise<unknown[]>;
+  shards?: {
+    size: number;
+  };
+  totalShards?: number | "auto";
 }
 
 export interface AutoPosterOptions {

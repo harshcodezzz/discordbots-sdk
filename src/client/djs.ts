@@ -5,6 +5,7 @@ import type {
   BotCommand,
   DiscordJsClientLike,
   DiscordJsCommandLike,
+  DiscordJsShardingManagerLike,
   UpdateStatsInput,
   UpdateStatsResult,
 } from "../types.js";
@@ -20,6 +21,26 @@ export function isDiscordJsClient(value: unknown): value is DiscordJsClientLike 
   const guilds = candidate.guilds as Record<string, unknown> | undefined;
   const cache = guilds?.cache as Record<string, unknown> | undefined;
   return typeof guilds === "object" && guilds !== null && typeof cache?.size === "number";
+}
+
+export function isDiscordJsShardingManager(
+  value: unknown,
+): value is DiscordJsShardingManagerLike {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.fetchClientValues === "function";
+}
+
+function sumGuildCounts(values: unknown[]): number {
+  let total = 0;
+  for (const val of values) {
+    if (typeof val === "number" && Number.isFinite(val)) {
+      total += val;
+    }
+  }
+  return total;
 }
 
 export function extractDjsStats(client: DiscordJsClientLike): UpdateStatsInput {
@@ -40,6 +61,41 @@ export function extractDjsStats(client: DiscordJsClientLike): UpdateStatsInput {
   }
 
   return shardCount !== undefined ? { serverCount, shardCount } : { serverCount };
+}
+
+export async function fetchDjsStats(
+  client: DiscordJsClientLike | DiscordJsShardingManagerLike,
+): Promise<UpdateStatsInput> {
+  if (isDiscordJsShardingManager(client)) {
+    const counts = await client.fetchClientValues("guilds.cache.size");
+    const serverCount = sumGuildCounts(counts);
+    const shardCount =
+      typeof client.shards?.size === "number"
+        ? client.shards.size
+        : typeof client.totalShards === "number"
+          ? client.totalShards
+          : counts.length;
+    return { serverCount, shardCount };
+  }
+
+  if (!isDiscordJsClient(client)) {
+    throw new DiscordBotsError(
+      "Invalid discord.js client or ShardingManager.",
+      "INVALID_DJS_CLIENT",
+    );
+  }
+
+  if (typeof client.shard?.fetchClientValues === "function") {
+    const counts = await client.shard.fetchClientValues("guilds.cache.size");
+    const serverCount = sumGuildCounts(counts);
+    const shardCount =
+      typeof client.shard.count === "number" && client.shard.count >= 0
+        ? client.shard.count
+        : counts.length;
+    return { serverCount, shardCount };
+  }
+
+  return extractDjsStats(client);
 }
 
 export function extractDjsCommands(client: DiscordJsClientLike): BotCommand[] {
@@ -108,7 +164,7 @@ export function startAutoPost(
     stats.shardCount !== lastPosted.shardCount;
 
   const postNow = async (): Promise<UpdateStatsResult> => {
-    const stats = extractDjsStats(client);
+    const stats = await fetchDjsStats(client);
     const result = await postFn(stats, resolveBotId());
     lastPosted = { serverCount: stats.serverCount, shardCount: stats.shardCount };
     options.onPosted?.(result, stats);
@@ -116,18 +172,17 @@ export function startAutoPost(
   };
 
   const checkAndPost = () => {
-    const stats = extractDjsStats(client);
-    if (!hasChanged(stats)) {
-      return;
-    }
-    void postFn(stats, resolveBotId())
-      .then((result) => {
-        lastPosted = { serverCount: stats.serverCount, shardCount: stats.shardCount };
-        options.onPosted?.(result, stats);
-      })
-      .catch((err) => {
-        options.onError?.(err);
-      });
+    void (async () => {
+      const stats = await fetchDjsStats(client);
+      if (!hasChanged(stats)) {
+        return;
+      }
+      const result = await postFn(stats, resolveBotId());
+      lastPosted = { serverCount: stats.serverCount, shardCount: stats.shardCount };
+      options.onPosted?.(result, stats);
+    })().catch((err) => {
+      options.onError?.(err);
+    });
   };
 
   const startInterval = () => {
