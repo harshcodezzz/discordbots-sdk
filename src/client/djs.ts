@@ -167,7 +167,14 @@ export function startAutoPost(
     const stats = await fetchDjsStats(client);
     const result = await postFn(stats, resolveBotId());
     lastPosted = { serverCount: stats.serverCount, shardCount: stats.shardCount };
-    options.onPosted?.(result, stats);
+    // FIX: route onPosted errors through onError to match checkAndPost behaviour.
+    // Previously, a throwing onPosted in postNow produced an unhandled rejection,
+    // while the same callback was silently swallowed in checkAndPost.
+    try {
+      options.onPosted?.(result, stats);
+    } catch (err) {
+      options.onError?.(err);
+    }
     return result;
   };
 
@@ -207,6 +214,16 @@ export function startAutoPost(
     const remove = client.off ?? client.removeListener;
     if (typeof remove === "function") {
       remove.call(client, "clientReady", onReady);
+    } else {
+      // FIX: warn if the client doesn't expose off/removeListener — the listener
+      // cannot be cleaned up and the closure will be retained indefinitely.
+      if (typeof console !== "undefined") {
+        console.warn(
+          "[discordbots/sdk] autoPost: discord.js client does not implement `off` or " +
+            "`removeListener`. The clientReady listener cannot be detached — " +
+            "ensure the client exposes one of these methods to avoid memory leaks.",
+        );
+      }
     }
   };
 

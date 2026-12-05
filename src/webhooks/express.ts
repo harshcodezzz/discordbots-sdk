@@ -22,28 +22,46 @@ export type ExpressMiddleware = (
   next: ExpressNextLike,
 ) => void;
 
-function readRequestStream(req: ExpressRequestLike): Promise<Buffer> {
+const DEFAULT_MAX_BODY_BYTES = 1_048_576; // 1 MiB
+
+// FIX: enforce a max body size to prevent memory exhaustion on the stream fallback path.
+function readRequestStream(
+  req: ExpressRequestLike,
+  maxBytes: number = DEFAULT_MAX_BODY_BYTES,
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
+    let totalBytes = 0;
     if (typeof req.on !== "function") {
       resolve(Buffer.alloc(0));
       return;
     }
     req.on("data", (chunk: unknown) => {
+      let buf: Buffer | null = null;
       if (Buffer.isBuffer(chunk)) {
-        chunks.push(chunk);
+        buf = chunk;
       } else if (typeof chunk === "string") {
-        chunks.push(Buffer.from(chunk, "utf-8"));
+        buf = Buffer.from(chunk, "utf-8");
       } else if (chunk instanceof Uint8Array) {
-        chunks.push(Buffer.from(chunk));
+        buf = Buffer.from(chunk);
       }
+      if (!buf) return;
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        reject(new Error(`Request body exceeds the ${maxBytes}-byte limit.`));
+        return;
+      }
+      chunks.push(buf);
     });
     req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", (err: unknown) => reject(err));
   });
 }
 
-async function extractRawBody(req: ExpressRequestLike): Promise<string | Uint8Array> {
+async function extractRawBody(
+  req: ExpressRequestLike,
+  maxBytes: number = DEFAULT_MAX_BODY_BYTES,
+): Promise<string | Uint8Array> {
   if (Buffer.isBuffer(req.rawBody) || req.rawBody instanceof Uint8Array) {
     return req.rawBody;
   }
@@ -57,7 +75,7 @@ async function extractRawBody(req: ExpressRequestLike): Promise<string | Uint8Ar
     return req.body;
   }
   if (req.body === undefined && !req.readableEnded && typeof req.on === "function") {
-    return readRequestStream(req);
+    return readRequestStream(req, maxBytes);
   }
   throw new Error(
     "Raw request body is unavailable. Mount this middleware before `express.json()` or use `express.raw({ type: 'application/json' })`.",
@@ -66,14 +84,16 @@ async function extractRawBody(req: ExpressRequestLike): Promise<string | Uint8Ar
 
 export function createExpressMiddleware(
   handlerOrOptions: WebhookHandler | WebhookHandlerOptions,
+  middlewareOptions?: { maxBodyBytes?: number },
 ): ExpressMiddleware {
   const handler = resolveWebhookHandler(handlerOrOptions);
+  const maxBytes = middlewareOptions?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
 
   return (req, res, next) => {
     void (async () => {
       let rawBody: string | Uint8Array;
       try {
-        rawBody = await extractRawBody(req);
+        rawBody = await extractRawBody(req, maxBytes);
       } catch (error) {
         res.status(400).json({
           ok: false,

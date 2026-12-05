@@ -56,10 +56,14 @@ const voteDetails = await sdk.checkVote("123456789012345678");
 const hb = await sdk.heartbeat(); // { discordbotId: "...", status: "online" }
 
 // Or run automatic 1-minute heartbeats (waits for clientReady if `client` is attached)
-const heartbeat = sdk.startHeartbeat({
+const hb = sdk.startHeartbeat({
   onHeartbeat: (res) => console.log(`Heartbeat ${res.status}`),
   onError: (err) => console.error("Heartbeat failed:", err),
 });
+
+// Manually trigger a heartbeat or stop the interval:
+await hb.sendNow();
+hb.stop();
 ```
 
 ---
@@ -98,6 +102,7 @@ You can also manually post or stop the auto-poster at any time:
 ```ts
 await sdk.postStats(client);
 poster.stop();
+await poster.postNow(); // force an immediate post outside the interval
 ```
 
 ---
@@ -118,6 +123,12 @@ const categories = await directory.getCategories();
 ```
 
 _(Also available on an authenticated instance via `sdk.directory`.)_
+
+You can also look up a single server:
+
+```ts
+const server = await directory.getServer("123456789012345678");
+```
 
 ---
 
@@ -201,6 +212,32 @@ app.register(fastifyWebhookPlugin, {
 });
 
 await app.listen({ port: 3000 });
+```
+
+---
+
+## Webhook Security
+
+All webhook handlers verify `X-Webhook-Signature-256` (HMAC-SHA256) by default.
+
+### Authorization header fallback
+
+`WebhookHandlerOptions` accepts an `allowAuthorizationFallback` option (default: **`false`**). When set to `true`, requests that omit the HMAC signature header are accepted if they carry a matching `Authorization` header value instead. This is a **legacy compatibility mode** — the HMAC signature path is significantly more secure. Only enable this if your delivery source cannot send the signature header.
+
+```ts
+const webhook = new WebhookHandler({
+  secret: process.env.DISCORDBOTS_WEBHOOK_SECRET!,
+  allowAuthorizationFallback: true, // ⚠️ only for legacy integrations
+});
+```
+
+### `DiscordBotsClient` alias
+
+`DiscordBotsClient` is a stable alias for `DiscordBots`. Both names are interchangeable:
+
+```ts
+import { DiscordBotsClient } from "@discordbots/sdk";
+const sdk = new DiscordBotsClient({ apiKey: "..." });
 ```
 
 ---

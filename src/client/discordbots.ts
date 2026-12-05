@@ -49,6 +49,19 @@ export class DiscordBots {
       );
     }
 
+    // FIX: reject strings that look like Discord bot tokens or OAuth tokens — a common
+    // mistake that produces confusing 401 errors with no SDK-level diagnostic.
+    if (
+      options.apiKey.startsWith("Bot ") ||
+      options.apiKey.startsWith("Bearer ")
+    ) {
+      throw new DiscordBotsError(
+        "The provided apiKey looks like a Discord bot token or OAuth token. " +
+          "Pass your DiscordBots.in API key instead.",
+        "INVALID_API_KEY",
+      );
+    }
+
     this.defaultBotId = options.botId;
     this.djsClient = options.client;
 
@@ -85,10 +98,24 @@ export class DiscordBots {
     return botId ?? this.defaultBotId ?? this.djsClient?.user?.id;
   }
 
+  // FIX: throw when no botId can be resolved instead of silently hitting the wrong endpoint.
+  private requireBotId(botId?: string): string {
+    const id = this.resolveBotId(botId);
+    if (!id) {
+      throw new DiscordBotsError(
+        "No bot ID resolved. Pass a botId, set options.botId, or attach a discord.js Client.",
+        "MISSING_BOT_ID",
+      );
+    }
+    return id;
+  }
+
   public getBot(botId?: string, options?: RequestOptions): Promise<BotProfileData> {
-    const targetId = this.resolveBotId(botId);
-    const path = targetId ? `/bots/${encodeURIComponent(targetId)}` : "/bots";
-    return this.http.get<BotProfileData>(path, { ...options, requireAuth: true });
+    const targetId = this.requireBotId(botId);
+    return this.http.get<BotProfileData>(
+      `/bots/${encodeURIComponent(targetId)}`,
+      { ...options, requireAuth: true },
+    );
   }
 
   public getProfile(botId?: string, options?: RequestOptions): Promise<BotProfileData> {
@@ -115,12 +142,12 @@ export class DiscordBots {
       );
     }
 
-    const targetId = this.resolveBotId(inferredBotId);
-    const path = targetId ? `/bots/${encodeURIComponent(targetId)}/commands` : "/bots/commands";
-    return this.http.put<SyncCommandsResult>(path, commands, {
-      ...options,
-      requireAuth: true,
-    });
+    const targetId = this.requireBotId(inferredBotId);
+    return this.http.put<SyncCommandsResult>(
+      `/bots/${encodeURIComponent(targetId)}/commands`,
+      commands,
+      { ...options, requireAuth: true },
+    );
   }
 
   public checkVote(
@@ -135,12 +162,11 @@ export class DiscordBots {
       );
     }
 
-    const targetId = this.resolveBotId(botId);
-    const path = targetId
-      ? `/bots/${encodeURIComponent(targetId)}/votes/${encodeURIComponent(discordId)}`
-      : `/bots/votes/${encodeURIComponent(discordId)}`;
-
-    return this.http.get<VoteCheckResult>(path, { ...options, requireAuth: true });
+    const targetId = this.requireBotId(botId);
+    return this.http.get<VoteCheckResult>(
+      `/bots/${encodeURIComponent(targetId)}/votes/${encodeURIComponent(discordId)}`,
+      { ...options, requireAuth: true },
+    );
   }
 
   public async hasVoted(
@@ -152,6 +178,12 @@ export class DiscordBots {
     return result.hasVoted;
   }
 
+  // FIX: explicit TypeScript overloads so each call pattern gets clean IDE completions.
+  public postStats(stats: UpdateStatsInput, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(serverCount: number, shardCount?: number, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(client: DiscordJsClientLike, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(manager: DiscordJsShardingManagerLike, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(): Promise<UpdateStatsResult>;
   public async postStats(
     statsOrClientOrCount?:
       | UpdateStatsInput
@@ -215,12 +247,12 @@ export class DiscordBots {
       );
     }
 
-    const resolvedId = this.resolveBotId(targetBotId);
-    const path = resolvedId ? `/bots/${encodeURIComponent(resolvedId)}/stats` : "/bots/stats";
-    return this.http.post<UpdateStatsResult>(path, payload, {
-      ...reqOpts,
-      requireAuth: true,
-    });
+    const resolvedId = this.requireBotId(targetBotId);
+    return this.http.post<UpdateStatsResult>(
+      `/bots/${encodeURIComponent(resolvedId)}/stats`,
+      payload,
+      { ...reqOpts, requireAuth: true },
+    );
   }
 
   public autoPost(
@@ -296,6 +328,15 @@ export class DiscordBots {
       const remove = this.djsClient?.off ?? this.djsClient?.removeListener;
       if (typeof remove === "function" && this.djsClient) {
         remove.call(this.djsClient, "clientReady", onReady);
+      } else if (this.djsClient) {
+        // FIX: warn if the client doesn't expose off/removeListener.
+        if (typeof console !== "undefined") {
+          console.warn(
+            "[discordbots/sdk] startHeartbeat: discord.js client does not implement `off` or " +
+              "`removeListener`. The clientReady listener cannot be detached — " +
+              "ensure the client exposes one of these methods to avoid memory leaks.",
+          );
+        }
       }
     };
 

@@ -21,6 +21,7 @@
   "bugs": {
     "url": "https://github.com/harshcodezzz/discordbots-sdk/issues"
   },
+  "sideEffects": false,
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
   "types": "./dist/esm/index.d.ts",
@@ -31,9 +32,9 @@
       "require": "./dist/cjs/index.js"
     },
     "./webhook": {
-      "types": "./dist/esm/webhooks/handler.d.ts",
-      "import": "./dist/esm/webhooks/handler.js",
-      "require": "./dist/cjs/webhooks/handler.js"
+      "types": "./dist/esm/webhooks/index.d.ts",
+      "import": "./dist/esm/webhooks/index.js",
+      "require": "./dist/cjs/webhooks/index.js"
     },
     "./express": {
       "types": "./dist/esm/webhooks/express.d.ts",

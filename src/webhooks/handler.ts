@@ -1,4 +1,4 @@
-import { WebhookVerificationError } from "../core/errors.js";
+import { DiscordBotsError, WebhookVerificationError } from "../core/errors.js";
 import type {
   BotVoteWebhookPayload,
   DiscordBotsWebhookPayload,
@@ -44,8 +44,24 @@ function toUint8Array(input: string | Uint8Array): Uint8Array {
   return input;
 }
 
+// FIX #3a: constantTimeEqualBytes — no early return on length mismatch.
+// Accumulate length difference into diff and always iterate max(a.length, b.length)
+// bytes so the comparison time is independent of secret length.
+function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  let diff = a.length ^ b.length;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+export function timingSafeEqualString(a: string, b: string): boolean {
+  return constantTimeEqualBytes(textEncoder.encode(a), textEncoder.encode(b));
+}
+
 export async function computeHmacSha256Hex(
-  secret: string,
+  key: CryptoKey,
   rawBody: string | Uint8Array,
 ): Promise<string> {
   const subtle = globalThis.crypto?.subtle;
@@ -57,14 +73,6 @@ export async function computeHmacSha256Hex(
     );
   }
 
-  const key = await subtle.importKey(
-    "raw",
-    textEncoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-
   const bodyBytes = toUint8Array(rawBody);
   const sigBuffer = await subtle.sign("HMAC", key, bodyBytes as BufferSource);
   return Array.from(new Uint8Array(sigBuffer))
@@ -72,19 +80,23 @@ export async function computeHmacSha256Hex(
     .join("");
 }
 
-function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) {
-    return false;
+// FIX #3b: importHmacKey — shared helper used by WebhookHandler for key caching.
+export async function importHmacKey(secret: string): Promise<CryptoKey> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new WebhookVerificationError(
+      "Web Crypto `crypto.subtle` is unavailable in this runtime.",
+      500,
+      "CRYPTO_UNAVAILABLE",
+    );
   }
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a[i]! ^ b[i]!;
-  }
-  return diff === 0;
-}
-
-export function timingSafeEqualString(a: string, b: string): boolean {
-  return constantTimeEqualBytes(textEncoder.encode(a), textEncoder.encode(b));
+  return subtle.importKey(
+    "raw",
+    textEncoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
 }
 
 export function verifyWebhookTimestamp(
@@ -124,11 +136,15 @@ export function verifyWebhookTimestamp(
   }
 }
 
+// FIX #3c: verifyWebhookSignature — signature is now verified BEFORE timestamp.
+// Timestamp is replay-prevention only; it only matters once the caller is authenticated.
+// FIX #3d: Authorization fallback defaults to false (opt-in) and strips Bearer prefix.
 export async function verifyWebhookSignature(
   rawBody: string | Uint8Array,
   headers: WebhookHeadersInput,
   options: {
     secret: string;
+    cryptoKey?: CryptoKey;
     maxTimestampAgeMs?: number | false;
     requireTimestamp?: boolean;
     allowAuthorizationFallback?: boolean;
@@ -149,15 +165,12 @@ export async function verifyWebhookSignature(
   const eventHeader = getHeader(headers, "x-webhook-event");
   const deliveryId = getHeader(headers, "x-webhook-delivery");
 
-  verifyWebhookTimestamp(timestamp, {
-    maxAgeMs: options.maxTimestampAgeMs,
-    requireTimestamp: options.requireTimestamp,
-    nowMs: options.nowMs,
-  });
-
+  // HMAC path: verify signature first, then timestamp.
   if (signature) {
     const normalizedSig = signature.trim().replace(/^sha256=/i, "").toLowerCase();
-    const expectedSig = await computeHmacSha256Hex(options.secret, rawBody);
+
+    const key = options.cryptoKey ?? (await importHmacKey(options.secret));
+    const expectedSig = await computeHmacSha256Hex(key, rawBody);
 
     if (!timingSafeEqualString(normalizedSig, expectedSig)) {
       throw new WebhookVerificationError(
@@ -166,6 +179,13 @@ export async function verifyWebhookSignature(
         "INVALID_SIGNATURE",
       );
     }
+
+    // Timestamp check runs only after the signature is confirmed valid.
+    verifyWebhookTimestamp(timestamp, {
+      maxAgeMs: options.maxTimestampAgeMs,
+      requireTimestamp: options.requireTimestamp,
+      nowMs: options.nowMs,
+    });
 
     return {
       eventHeader,
@@ -176,15 +196,25 @@ export async function verifyWebhookSignature(
     };
   }
 
-  const allowAuth = options.allowAuthorizationFallback ?? true;
+  // Authorization fallback: opt-in only (default false).
+  // FIX: strip "Bearer " prefix before comparing so standard Authorization headers work.
+  const allowAuth = options.allowAuthorizationFallback ?? false;
   if (allowAuth && authHeader) {
-    if (!timingSafeEqualString(authHeader, options.secret)) {
+    const normalizedAuth = authHeader.replace(/^Bearer\s+/i, "");
+    if (!timingSafeEqualString(normalizedAuth, options.secret)) {
       throw new WebhookVerificationError(
         "Invalid authorization token.",
         401,
         "INVALID_AUTHORIZATION",
       );
     }
+
+    // Timestamp check after authorization is confirmed.
+    verifyWebhookTimestamp(timestamp, {
+      maxAgeMs: options.maxTimestampAgeMs,
+      requireTimestamp: options.requireTimestamp,
+      nowMs: options.nowMs,
+    });
 
     return {
       eventHeader,
@@ -203,6 +233,9 @@ export async function verifyWebhookSignature(
 
 export class WebhookHandler {
   private readonly options: WebhookHandlerOptions;
+  // FIX #3e: Cache the imported CryptoKey so subtle.importKey is not called per request.
+  private _cryptoKey?: CryptoKey;
+
   private readonly listeners: {
     [K in keyof WebhookEventMap]: Set<WebhookListener<WebhookEventMap[K]>>;
   } = {
@@ -214,10 +247,12 @@ export class WebhookHandler {
   };
 
   constructor(options: WebhookHandlerOptions) {
+    // FIX #3f: Throw DiscordBotsError (not WebhookVerificationError) for misconfiguration.
+    // WebhookVerificationError carries an HTTP status code intended for request responses,
+    // which is semantically wrong in a constructor context.
     if (!options?.secret) {
-      throw new WebhookVerificationError(
+      throw new DiscordBotsError(
         "WebhookHandler requires a `secret`.",
-        500,
         "MISSING_SECRET",
       );
     }
@@ -227,6 +262,13 @@ export class WebhookHandler {
     if (options.onBotVote) this.on("botVote", options.onBotVote);
     if (options.onServerVote) this.on("serverVote", options.onServerVote);
     if (options.onTest) this.on("test", options.onTest);
+  }
+
+  private async getCryptoKey(): Promise<CryptoKey> {
+    if (!this._cryptoKey) {
+      this._cryptoKey = await importHmacKey(this.options.secret);
+    }
+    return this._cryptoKey;
   }
 
   public on<K extends keyof WebhookEventMap>(
@@ -254,6 +296,7 @@ export class WebhookHandler {
   }> {
     const context = await verifyWebhookSignature(rawBody, headers, {
       secret: this.options.secret,
+      cryptoKey: await this.getCryptoKey(),
       maxTimestampAgeMs: this.options.maxTimestampAgeMs,
       requireTimestamp: this.options.requireTimestamp,
       allowAuthorizationFallback: this.options.allowAuthorizationFallback,
