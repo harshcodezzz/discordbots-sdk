@@ -24,7 +24,6 @@ import {
   isDiscordJsShardingManager,
   startAutoPost,
 } from "./djs.js";
-import { PublicDirectoryClient } from "./public.js";
 
 export const DEFAULT_MONITOR_BASE_URL = "https://bot-monitor.discordbots.in/api/v1";
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 60 * 1000;
@@ -36,8 +35,6 @@ export class DiscordBots {
   private readonly defaultBotId?: string;
   private readonly djsClient?: DiscordJsClientLike;
 
-  public readonly directory: PublicDirectoryClient;
-
   constructor(apiKeyOrOptions: string | DiscordBotsOptions) {
     const options: DiscordBotsOptions =
       typeof apiKeyOrOptions === "string" ? { apiKey: apiKeyOrOptions } : apiKeyOrOptions;
@@ -46,6 +43,13 @@ export class DiscordBots {
       throw new DiscordBotsError(
         "A valid DiscordBots.in Bot API key is required.",
         "MISSING_API_KEY",
+      );
+    }
+
+    if (options.apiKey.startsWith("Bot ") || options.apiKey.startsWith("Bearer ")) {
+      throw new DiscordBotsError(
+        "The provided apiKey looks like a Discord bot token or OAuth token. Pass your DiscordBots.in API key instead.",
+        "INVALID_API_KEY",
       );
     }
 
@@ -59,6 +63,7 @@ export class DiscordBots {
       timeoutMs: options.timeoutMs,
       fetch: options.fetch,
       userAgent: options.userAgent,
+      retryOnRateLimit: options.retryOnRateLimit,
     });
 
     this.monitorHttp = new HttpClient({
@@ -68,17 +73,8 @@ export class DiscordBots {
       timeoutMs: options.timeoutMs,
       fetch: options.fetch,
       userAgent: options.userAgent,
+      retryOnRateLimit: options.retryOnRateLimit,
     });
-
-    this.directory = new PublicDirectoryClient({
-      baseUrl: options.publicBaseUrl,
-      timeoutMs: options.timeoutMs,
-      fetch: options.fetch,
-    });
-  }
-
-  public get public(): PublicDirectoryClient {
-    return this.directory;
   }
 
   private resolveBotId(botId?: string): string | undefined {
@@ -152,6 +148,11 @@ export class DiscordBots {
     return result.hasVoted;
   }
 
+  public postStats(stats: UpdateStatsInput, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(serverCount: number, shardCount?: number, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(client: DiscordJsClientLike, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(manager: DiscordJsShardingManagerLike, botId?: string, options?: RequestOptions): Promise<UpdateStatsResult>;
+  public postStats(): Promise<UpdateStatsResult>;
   public async postStats(
     statsOrClientOrCount?:
       | UpdateStatsInput
@@ -296,6 +297,10 @@ export class DiscordBots {
       const remove = this.djsClient?.off ?? this.djsClient?.removeListener;
       if (typeof remove === "function" && this.djsClient) {
         remove.call(this.djsClient, "clientReady", onReady);
+      } else if (this.djsClient && typeof console !== "undefined") {
+        console.warn(
+          "[discordbots/sdk] startHeartbeat: discord.js client does not implement `off` or `removeListener`. The clientReady listener cannot be detached.",
+        );
       }
     };
 

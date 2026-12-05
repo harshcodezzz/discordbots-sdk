@@ -1,4 +1,5 @@
 import type { ApiResponse, FetchLike, RateLimitInfo, RequestOptions } from "../types.js";
+import { SDK_VERSION } from "../version.js";
 import { DiscordBotsApiError, DiscordBotsError, RateLimitError } from "./errors.js";
 
 export const DEFAULT_API_BASE_URL = "https://api.discordbots.in/api/v1";
@@ -11,6 +12,7 @@ export interface HttpClientConfig {
   timeoutMs?: number;
   fetch?: FetchLike;
   userAgent?: string;
+  retryOnRateLimit?: boolean;
 }
 
 export function parseRateLimitHeaders(headers: Headers): RateLimitInfo | undefined {
@@ -44,15 +46,17 @@ export class HttpClient {
   private readonly timeoutMs: number;
   private readonly fetchImpl: FetchLike;
   private readonly userAgent: string;
+  private readonly retryOnRateLimit: boolean;
 
   constructor(config: HttpClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_API_BASE_URL).replace(/\/+$/, "");
     this.apiKey = config.apiKey;
     this.authHeader = config.authHeader ?? "bearer";
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.retryOnRateLimit = config.retryOnRateLimit ?? false;
     this.userAgent = config.userAgent
       ? `@discordbots/sdk (${config.userAgent})`
-      : "@discordbots/sdk/1.0.0";
+      : `@discordbots/sdk/${SDK_VERSION}`;
 
     const resolvedFetch = config.fetch ?? globalThis.fetch;
     if (typeof resolvedFetch !== "function") {
@@ -119,6 +123,35 @@ export class HttpClient {
       serializedBody = JSON.stringify(options.body);
     }
 
+    const result = await this._fetchOnce<T>(method, url, headers, serializedBody, path, options);
+
+    if (result instanceof RateLimitError && this.retryOnRateLimit) {
+      const waitMs = Math.min((result.retryAfter ?? 1) * 1000, 60_000);
+      await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+      const retryResult = await this._fetchOnce<T>(
+        method,
+        url,
+        headers,
+        serializedBody,
+        path,
+        options,
+      );
+      if (retryResult instanceof Error) throw retryResult;
+      return retryResult as T;
+    }
+
+    if (result instanceof Error) throw result;
+    return result as T;
+  }
+
+  private async _fetchOnce<T>(
+    method: string,
+    url: string,
+    headers: Record<string, string>,
+    body: string | undefined,
+    path: string,
+    options?: RequestOptions & { timeoutMs?: number },
+  ): Promise<T | RateLimitError | DiscordBotsApiError | DiscordBotsError> {
     const timeoutMs = options?.timeoutMs ?? this.timeoutMs;
     const controller = new AbortController();
     let timedOut = false;
@@ -145,18 +178,18 @@ export class HttpClient {
       response = await this.fetchImpl(url, {
         method,
         headers,
-        body: serializedBody,
+        body,
         signal: controller.signal,
       });
     } catch (error) {
       if (timedOut) {
-        throw new DiscordBotsError(
+        return new DiscordBotsError(
           `Request to ${path} timed out after ${timeoutMs}ms`,
           "REQUEST_TIMEOUT",
           { cause: error },
         );
       }
-      throw new DiscordBotsError(
+      return new DiscordBotsError(
         `Network request to ${path} failed: ${error instanceof Error ? error.message : String(error)}`,
         "NETWORK_ERROR",
         { cause: error },
@@ -181,13 +214,13 @@ export class HttpClient {
     if (!response.ok) {
       const errorMessage = extractErrorMessage(parsed, response.status, response.statusText);
       if (response.status === 429) {
-        throw new RateLimitError(errorMessage, {
+        return new RateLimitError(errorMessage, {
           path,
           body: parsed,
           rateLimit,
         });
       }
-      throw new DiscordBotsApiError(errorMessage, {
+      return new DiscordBotsApiError(errorMessage, {
         status: response.status,
         path,
         body: parsed,
@@ -197,7 +230,7 @@ export class HttpClient {
 
     if (isApiEnvelope<T>(parsed)) {
       if (!parsed.success) {
-        throw new DiscordBotsApiError(parsed.message || "API request returned success: false", {
+        return new DiscordBotsApiError(parsed.message || "API request returned success: false", {
           status: response.status,
           path,
           body: parsed,

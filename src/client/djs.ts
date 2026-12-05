@@ -167,7 +167,11 @@ export function startAutoPost(
     const stats = await fetchDjsStats(client);
     const result = await postFn(stats, resolveBotId());
     lastPosted = { serverCount: stats.serverCount, shardCount: stats.shardCount };
-    options.onPosted?.(result, stats);
+    try {
+      options.onPosted?.(result, stats);
+    } catch (err) {
+      options.onError?.(err);
+    }
     return result;
   };
 
@@ -207,6 +211,10 @@ export function startAutoPost(
     const remove = client.off ?? client.removeListener;
     if (typeof remove === "function") {
       remove.call(client, "clientReady", onReady);
+    } else if (typeof console !== "undefined") {
+      console.warn(
+        "[discordbots/sdk] autoPost: discord.js client does not implement `off` or `removeListener`. The clientReady listener cannot be detached.",
+      );
     }
   };
 

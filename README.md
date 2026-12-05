@@ -1,6 +1,6 @@
 # @discordbots/sdk
 
-Official TypeScript/JavaScript SDK for [DiscordBots.in](https://discordbots.in) — Bot API, Public Directory, `discord.js` integration, and Webhook verification.
+Official TypeScript/JavaScript SDK for [DiscordBots.in](https://discordbots.in) — Bot API, `discord.js` integration, and Webhook verification.
 
 ## Installation
 
@@ -14,7 +14,7 @@ Requires **Node.js 18+**.
 
 | Import                     | Purpose                                                 |
 | -------------------------- | ------------------------------------------------------- |
-| `@discordbots/sdk`         | Bot API, `discord.js` integration, and public directory |
+| `@discordbots/sdk`         | Bot API and `discord.js` integration                    |
 | `@discordbots/sdk/webhook` | Standalone webhook handler                              |
 | `@discordbots/sdk/express` | Express webhook middleware                              |
 | `@discordbots/sdk/fastify` | Fastify webhook plugin and route handler                |
@@ -98,26 +98,8 @@ You can also manually post or stop the auto-poster at any time:
 ```ts
 await sdk.postStats(client);
 poster.stop();
+await poster.postNow();
 ```
-
----
-
-## Public Directory
-
-Browse public bots, servers, and categories without an API key:
-
-```ts
-import { PublicDirectoryClient } from "@discordbots/sdk";
-
-const directory = new PublicDirectoryClient();
-
-const bots = await directory.getBots({ search: "music", page: 1, limit: 10 });
-const bot = await directory.getBot("932627636079976489");
-const servers = await directory.getServers({ sort: "votes" });
-const categories = await directory.getCategories();
-```
-
-_(Also available on an authenticated instance via `sdk.directory`.)_
 
 ---
 
@@ -202,6 +184,14 @@ app.register(fastifyWebhookPlugin, {
 
 await app.listen({ port: 3000 });
 ```
+
+---
+
+## Webhook Security
+
+All webhook handlers verify `X-Webhook-Signature-256` (HMAC-SHA256) by default.
+
+`WebhookHandlerOptions` accepts `allowAuthorizationFallback` (default: `false`). When set to `true`, requests omitting `X-Webhook-Signature-256` are accepted if they carry a matching `Authorization` header (with optional `Bearer ` prefix). Only enable this for legacy integrations.
 
 ---
 

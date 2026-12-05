@@ -133,69 +133,6 @@ export interface HeartbeatHandle {
   sendNow(): Promise<HeartbeatResult>;
 }
 
-export interface DirectoryListOptions {
-  page?: number;
-  limit?: number;
-  search?: string;
-  category?: string;
-  sort?: string;
-  certified?: boolean;
-  featured?: boolean;
-}
-
-export interface PaginatedDirectoryResponse<T> {
-  items: T[];
-  total?: number;
-  page?: number;
-  limit?: number;
-  totalPages?: number;
-}
-
-export interface PublicBot {
-  id: string;
-  clientId: string;
-  name: string;
-  avatar: string | null;
-  avatarUrl?: string | null;
-  prefix?: string | null;
-  shortDesc?: string | null;
-  longDesc?: string | null;
-  serverCount: number;
-  shardCount?: number;
-  votesCount?: number;
-  weeklyVotes?: number;
-  monthlyVotes?: number;
-  isApproved?: boolean;
-  isCertified?: boolean;
-  isFeatured?: boolean;
-  inviteUrl?: string | null;
-  supportServer?: string | null;
-  website?: string | null;
-  github?: string | null;
-  owner?: BotOwner;
-  categories?: BotCategory[];
-  tags?: string[];
-  [key: string]: unknown;
-}
-
-export interface PublicServer {
-  id: string;
-  guildId: string;
-  name: string;
-  icon?: string | null;
-  iconUrl?: string | null;
-  shortDesc?: string | null;
-  longDesc?: string | null;
-  memberCount?: number;
-  votesCount?: number;
-  weeklyVotes?: number;
-  monthlyVotes?: number;
-  inviteUrl?: string | null;
-  categories?: BotCategory[];
-  tags?: string[];
-  [key: string]: unknown;
-}
-
 export interface DiscordJsCommandLike {
   name: string;
   description?: string;
@@ -272,17 +209,11 @@ export interface DiscordBotsOptions {
   client?: DiscordJsClientLike;
   baseUrl?: string;
   monitorBaseUrl?: string;
-  publicBaseUrl?: string;
   authHeader?: "bearer" | "x-api-key";
   timeoutMs?: number;
   fetch?: FetchLike;
   userAgent?: string;
-}
-
-export interface PublicDirectoryOptions {
-  baseUrl?: string;
-  timeoutMs?: number;
-  fetch?: FetchLike;
+  retryOnRateLimit?: boolean;
 }
 
 export interface RequestOptions {
