@@ -51,6 +51,15 @@ await sdk.syncCommands([
 // Check if a user has an active vote (12-hour cooldown)
 const voted = await sdk.hasVoted("123456789012345678");
 const voteDetails = await sdk.checkVote("123456789012345678");
+
+// Send a single bot heartbeat (POST https://bot-monitor.discordbots.in/api/v1/heartbeat)
+const hb = await sdk.heartbeat(); // { discordbotId: "...", status: "online" }
+
+// Or run automatic 1-minute heartbeats (waits for clientReady if `client` is attached)
+const heartbeat = sdk.startHeartbeat({
+  onHeartbeat: (res) => console.log(`Heartbeat ${res.status}`),
+  onError: (err) => console.error("Heartbeat failed:", err),
+});
 ```
 
 ---

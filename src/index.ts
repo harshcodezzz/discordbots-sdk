@@ -1,4 +1,8 @@
-export { DiscordBots, DiscordBots as DiscordBotsClient } from "./client/discordbots.js";
+export {
+  DEFAULT_MONITOR_BASE_URL,
+  DiscordBots,
+  DiscordBots as DiscordBotsClient,
+} from "./client/discordbots.js";
 export { DEFAULT_PUBLIC_BASE_URL, PublicDirectoryClient } from "./client/public.js";
 export {
   extractDjsCommands,

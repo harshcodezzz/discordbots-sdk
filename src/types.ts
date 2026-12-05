@@ -97,6 +97,42 @@ export interface UpdateStatsResult {
   updatedAt: string;
 }
 
+export interface HeartbeatResult {
+  discordbotId: string;
+  status: string;
+}
+
+export interface HeartbeatOptions {
+  intervalMs?: number;
+  sendOnStart?: boolean;
+  onHeartbeat?: (result: HeartbeatResult) => void;
+  onError?: (error: unknown) => void;
+}
+
+export interface HeartbeatHandle {
+  readonly isRunning: boolean;
+  stop(): void;
+  sendNow(): Promise<HeartbeatResult>;
+}
+
+export interface HeartbeatResult {
+  discordbotId: string;
+  status: string;
+}
+
+export interface HeartbeatOptions {
+  intervalMs?: number;
+  sendOnStart?: boolean;
+  onHeartbeat?: (result: HeartbeatResult) => void;
+  onError?: (error: unknown) => void;
+}
+
+export interface HeartbeatHandle {
+  readonly isRunning: boolean;
+  stop(): void;
+  sendNow(): Promise<HeartbeatResult>;
+}
+
 export interface DirectoryListOptions {
   page?: number;
   limit?: number;
@@ -235,6 +271,7 @@ export interface DiscordBotsOptions {
   botId?: string;
   client?: DiscordJsClientLike;
   baseUrl?: string;
+  monitorBaseUrl?: string;
   publicBaseUrl?: string;
   authHeader?: "bearer" | "x-api-key";
   timeoutMs?: number;

@@ -8,6 +8,9 @@ import type {
   DiscordBotsOptions,
   DiscordJsClientLike,
   DiscordJsShardingManagerLike,
+  HeartbeatHandle,
+  HeartbeatOptions,
+  HeartbeatResult,
   RequestOptions,
   SyncCommandsResult,
   UpdateStatsInput,
@@ -23,8 +26,13 @@ import {
 } from "./djs.js";
 import { PublicDirectoryClient } from "./public.js";
 
+export const DEFAULT_MONITOR_BASE_URL = "https://bot-monitor.discordbots.in/api/v1";
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 60 * 1000;
+const MIN_HEARTBEAT_INTERVAL_MS = 25 * 1000;
+
 export class DiscordBots {
   private readonly http: HttpClient;
+  private readonly monitorHttp: HttpClient;
   private readonly defaultBotId?: string;
   private readonly djsClient?: DiscordJsClientLike;
 
@@ -46,6 +54,15 @@ export class DiscordBots {
 
     this.http = new HttpClient({
       baseUrl: options.baseUrl ?? DEFAULT_API_BASE_URL,
+      apiKey: options.apiKey,
+      authHeader: options.authHeader ?? "bearer",
+      timeoutMs: options.timeoutMs,
+      fetch: options.fetch,
+      userAgent: options.userAgent,
+    });
+
+    this.monitorHttp = new HttpClient({
+      baseUrl: options.monitorBaseUrl ?? DEFAULT_MONITOR_BASE_URL,
       apiKey: options.apiKey,
       authHeader: options.authHeader ?? "bearer",
       timeoutMs: options.timeoutMs,
@@ -232,5 +249,90 @@ export class DiscordBots {
       targetClient,
       resolvedOptions,
     );
+  }
+
+  public heartbeat(options?: RequestOptions): Promise<HeartbeatResult> {
+    return this.monitorHttp.post<HeartbeatResult>("/heartbeat", undefined, {
+      ...options,
+      requireAuth: true,
+    });
+  }
+
+  public startHeartbeat(options: HeartbeatOptions = {}): HeartbeatHandle {
+    const intervalMs = Math.max(
+      options.intervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS,
+      MIN_HEARTBEAT_INTERVAL_MS,
+    );
+    const sendOnStart = options.sendOnStart ?? true;
+
+    let running = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let readyTriggered = false;
+
+    const sendNow = async (): Promise<HeartbeatResult> => {
+      const result = await this.heartbeat();
+      options.onHeartbeat?.(result);
+      return result;
+    };
+
+    const safeSend = () => {
+      void sendNow().catch((err) => {
+        options.onError?.(err);
+      });
+    };
+
+    const startInterval = () => {
+      if (!running || timer !== undefined) return;
+      if (sendOnStart) {
+        safeSend();
+      }
+      timer = setInterval(safeSend, intervalMs);
+      if (typeof (timer as unknown as { unref?: () => void }).unref === "function") {
+        (timer as unknown as { unref: () => void }).unref();
+      }
+    };
+
+    const detachReadyListener = () => {
+      const remove = this.djsClient?.off ?? this.djsClient?.removeListener;
+      if (typeof remove === "function" && this.djsClient) {
+        remove.call(this.djsClient, "clientReady", onReady);
+      }
+    };
+
+    const onReady = () => {
+      if (readyTriggered || !running) return;
+      readyTriggered = true;
+      detachReadyListener();
+      startInterval();
+    };
+
+    const djs = this.djsClient;
+    const isAlreadyReady =
+      !djs || (typeof djs.isReady === "function" ? djs.isReady() : Boolean(djs.user?.id));
+
+    if (isAlreadyReady) {
+      startInterval();
+    } else if (typeof djs.once === "function") {
+      djs.once("clientReady", onReady);
+    } else if (typeof djs.on === "function") {
+      djs.on("clientReady", onReady);
+    } else {
+      startInterval();
+    }
+
+    return {
+      get isRunning() {
+        return running;
+      },
+      stop() {
+        running = false;
+        detachReadyListener();
+        if (timer !== undefined) {
+          clearInterval(timer);
+          timer = undefined;
+        }
+      },
+      sendNow,
+    };
   }
 }
